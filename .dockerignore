@@ -1,0 +1,14 @@
+.git
+.gitignore
+.env
+.env.local
+*.md
+docs/
+.vscode
+.idea
+*.log
+bin/
+dist/
+vendor/
+go.work
+

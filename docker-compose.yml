@@ -1,0 +1,104 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: postgres-queue-db
+    environment:
+      POSTGRES_USER: queue_user
+      POSTGRES_PASSWORD: queue_password
+      POSTGRES_DB: queue_db
+    ports:
+      - "5434:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    command:
+      - "postgres"
+      - "-c"
+      - "shared_buffers=256MB"
+      - "-c"
+      - "max_connections=200"
+      - "-c"
+      - "work_mem=16MB"
+      - "-c"
+      - "maintenance_work_mem=128MB"
+      - "-c"
+      - "autovacuum=on"
+      - "-c"
+      - "autovacuum_naptime=120"
+      - "-c"
+      - "autovacuum_vacuum_scale_factor=0.1"
+      - "-c"
+      - "autovacuum_analyze_scale_factor=0.05"
+    shm_size: 256mb
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U queue_user -d queue_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: postgres-queue-migrate
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: queue_user
+      DB_PASSWORD: queue_password
+      DB_NAME: queue_db
+      DB_SSLMODE: disable
+    command: ["./migrate", "up"]
+    volumes:
+      - ./migrations:/app/migrations
+
+  server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: postgres-queue-server
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: queue_user
+      DB_PASSWORD: queue_password
+      DB_NAME: queue_db
+      DB_SSLMODE: disable
+      SERVER_HOST: 0.0.0.0
+      SERVER_PORT: 8080
+      LOG_LEVEL: info
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: postgres-queue-worker
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: queue_user
+      DB_PASSWORD: queue_password
+      DB_NAME: queue_db
+      DB_SSLMODE: disable
+      WORKER_CONCURRENCY: 10
+      WORKER_POLL_INTERVAL: 1s
+      LOG_LEVEL: info
+    command: ["./worker"]
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+
